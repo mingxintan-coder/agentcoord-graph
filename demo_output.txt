@@ -1,0 +1,157 @@
+$ python3 main.py   (system python3, no relate-db installed -> auto fallback)
+[store] Relate unavailable (ModuleNotFoundError("No module named 'relate'")); using in-memory fallback.
+========================================================================
+AgentCoord Graph -- multi-agent coordination through a shared graph
+Backend: in-memory fallback (pure stdlib, no Relate)
+========================================================================
+
+Seeded release v2.4 scenario: 20 nodes, 31 relationships (Agent / Task / Skill / Blocker; OWNS, DEPENDS_ON, HAS_SKILL, REQUIRES_SKILL, BLOCKED_BY)
+
+Initial board:
+  [done       ] api-schema      Design API schema          deps: -
+  [done       ] auth-service    Build auth service         deps: api-schema=done
+  [in_progress] dashboard-ui    Build dashboard UI         deps: auth-service=done
+  [todo       ] db-migration    Database migration         deps: api-schema=done
+  [todo       ] e2e-tests       End-to-end test suite      deps: dashboard-ui=in_progress, payments=blocked
+  [blocked    ] payments        Integrate payments         deps: auth-service=done
+  [todo       ] release-deploy  Deploy release v2.4        deps: db-migration=todo, e2e-tests=todo
+
+--- (a) Who can unblock a blocked task? ---
+Blocked: payments 'Integrate payments' -- blocker: Payment provider credentials expired
+  Cypher: MATCH (t:Task)-[:BLOCKED_BY]->(b:Blocker)-[:REQUIRES_SKILL]->(s:Skill)<-[:HAS_SKILL]-(a:Agent) RETURN a, s
+  -> Priya can unblock it: holds skill 'devops', which the blocker requires.
+  A flat list would only say 'blocked'. The graph names the person.
+
+--- (b) Dependency-aware task assignment ---
+Ready = status 'todo' AND every DEPENDS_ON dependency is 'done'.
+  ASSIGN db-migration 'Database migration' -> Ana (has skill 'database', lowest open workload (0 open before assign))
+  NOT READY e2e-tests: still waiting on dashboard-ui, payments
+  NOT READY release-deploy: still waiting on db-migration, e2e-tests
+
+--- (c) Status changes propagate through the graph ---
+
+Step 1: Priya (identified in (a)) resolves the credentials blocker.
+  Blocked tasks now: none
+  payments is now ready? True (its only dependency, auth-service, is done)
+  ASSIGN payments 'Integrate payments' -> Sam (has skill 'api-design', lowest open workload (0 open before assign))
+
+Step 2: Leo finishes the dashboard UI; Ana's db-migration finishes.
+  dashboard-ui -> done. Newly ready downstream: none
+  db-migration -> done. Newly ready downstream: none
+
+Step 3: Payments integration finishes.
+  payments -> done. Newly ready downstream: ['e2e-tests']
+  ASSIGN e2e-tests 'End-to-end test suite' -> Sam (has skill 'testing', lowest open workload (0 open before assign))
+
+Step 4: Sam finishes the end-to-end tests.
+  e2e-tests -> done. Newly ready downstream: ['release-deploy']
+  ASSIGN release-deploy 'Deploy release v2.4' -> Priya (has skill 'devops', lowest open workload (0 open before assign))
+
+Step 5: Priya runs the deploy.
+
+Final board:
+  [done       ] api-schema      Design API schema          deps: -
+  [done       ] auth-service    Build auth service         deps: api-schema=done
+  [done       ] dashboard-ui    Build dashboard UI         deps: auth-service=done
+  [done       ] db-migration    Database migration         deps: api-schema=done
+  [done       ] e2e-tests       End-to-end test suite      deps: dashboard-ui=done, payments=done
+  [done       ] payments        Integrate payments         deps: auth-service=done
+  [done       ] release-deploy  Deploy release v2.4        deps: db-migration=done, e2e-tests=done
+
+Release v2.4: 7/7 tasks done: api-schema, auth-service, dashboard-ui, db-migration, e2e-tests, payments, release-deploy
+Every assignment and unblock above came from traversing relationships
+in the shared graph -- no agent needed the whole picture in its prompt,
+and no coordinator kept a separate, stale copy of the plan.
+exit=0
+
+$ .venv/bin/python main.py   (venv with relate-db==1.5.0 -> real Relate engine)
+========================================================================
+AgentCoord Graph -- multi-agent coordination through a shared graph
+Backend: relate (real Relate engine, relate-db 1.5.0)
+========================================================================
+
+Seeded release v2.4 scenario: 20 nodes, 31 relationships (Agent / Task / Skill / Blocker; OWNS, DEPENDS_ON, HAS_SKILL, REQUIRES_SKILL, BLOCKED_BY)
+
+Initial board:
+  [done       ] api-schema      Design API schema          deps: -
+  [done       ] auth-service    Build auth service         deps: api-schema=done
+  [in_progress] dashboard-ui    Build dashboard UI         deps: auth-service=done
+  [todo       ] db-migration    Database migration         deps: api-schema=done
+  [todo       ] e2e-tests       End-to-end test suite      deps: dashboard-ui=in_progress, payments=blocked
+  [blocked    ] payments        Integrate payments         deps: auth-service=done
+  [todo       ] release-deploy  Deploy release v2.4        deps: db-migration=todo, e2e-tests=todo
+
+--- (a) Who can unblock a blocked task? ---
+Blocked: payments 'Integrate payments' -- blocker: Payment provider credentials expired
+  Cypher: MATCH (t:Task)-[:BLOCKED_BY]->(b:Blocker)-[:REQUIRES_SKILL]->(s:Skill)<-[:HAS_SKILL]-(a:Agent) RETURN a, s
+  -> Priya can unblock it: holds skill 'devops', which the blocker requires.
+  A flat list would only say 'blocked'. The graph names the person.
+
+--- (b) Dependency-aware task assignment ---
+Ready = status 'todo' AND every DEPENDS_ON dependency is 'done'.
+  ASSIGN db-migration 'Database migration' -> Ana (has skill 'database', lowest open workload (0 open before assign))
+  NOT READY e2e-tests: still waiting on dashboard-ui, payments
+  NOT READY release-deploy: still waiting on db-migration, e2e-tests
+
+--- (c) Status changes propagate through the graph ---
+
+Step 1: Priya (identified in (a)) resolves the credentials blocker.
+  Blocked tasks now: none
+  payments is now ready? True (its only dependency, auth-service, is done)
+  ASSIGN payments 'Integrate payments' -> Sam (has skill 'api-design', lowest open workload (0 open before assign))
+
+Step 2: Leo finishes the dashboard UI; Ana's db-migration finishes.
+  dashboard-ui -> done. Newly ready downstream: none
+  db-migration -> done. Newly ready downstream: none
+
+Step 3: Payments integration finishes.
+  payments -> done. Newly ready downstream: ['e2e-tests']
+  ASSIGN e2e-tests 'End-to-end test suite' -> Sam (has skill 'testing', lowest open workload (0 open before assign))
+
+Step 4: Sam finishes the end-to-end tests.
+  e2e-tests -> done. Newly ready downstream: ['release-deploy']
+  ASSIGN release-deploy 'Deploy release v2.4' -> Priya (has skill 'devops', lowest open workload (0 open before assign))
+
+Step 5: Priya runs the deploy.
+
+Final board:
+  [done       ] api-schema      Design API schema          deps: -
+  [done       ] auth-service    Build auth service         deps: api-schema=done
+  [done       ] dashboard-ui    Build dashboard UI         deps: auth-service=done
+  [done       ] db-migration    Database migration         deps: api-schema=done
+  [done       ] e2e-tests       End-to-end test suite      deps: dashboard-ui=done, payments=done
+  [done       ] payments        Integrate payments         deps: auth-service=done
+  [done       ] release-deploy  Deploy release v2.4        deps: db-migration=done, e2e-tests=done
+
+Release v2.4: 7/7 tasks done: api-schema, auth-service, dashboard-ui, db-migration, e2e-tests, payments, release-deploy
+Every assignment and unblock above came from traversing relationships
+in the shared graph -- no agent needed the whole picture in its prompt,
+and no coordinator kept a separate, stale copy of the plan.
+exit=0
+
+$ .venv/bin/python main.py --backend memory   (explicit fallback)
+========================================================================
+AgentCoord Graph -- multi-agent coordination through a shared graph
+Backend: in-memory fallback (pure stdlib, no Relate)
+========================================================================
+
+Seeded release v2.4 scenario: 20 nodes, 31 relationships (Agent / Task / Skill / Blocker; OWNS, DEPENDS_ON, HAS_SKILL, REQUIRES_SKILL, BLOCKED_BY)
+
+Initial board:
+  [done       ] api-schema      Design API schema          deps: -
+  [done       ] auth-service    Build auth service         deps: api-schema=done
+  [in_progress] dashboard-ui    Build dashboard UI         deps: auth-service=done
+  [todo       ] db-migration    Database migration         deps: api-schema=done
+  [todo       ] e2e-tests       End-to-end test suite      deps: dashboard-ui=in_progress, payments=blocked
+  [blocked    ] payments        Integrate payments         deps: auth-service=done
+  [todo       ] release-deploy  Deploy release v2.4        deps: db-migration=todo, e2e-tests=todo
+
+--- (a) Who can unblock a blocked task? ---
+Blocked: payments 'Integrate payments' -- blocker: Payment provider credentials expired
+  Cypher: MATCH (t:Task)-[:BLOCKED_BY]->(b:Blocker)-[:REQUIRES_SKILL]->(s:Skill)<-[:HAS_SKILL]-(a:Agent) RETURN a, s
+  -> Priya can unblock it: holds skill 'devops', which the blocker requires.
+  A flat list would only say 'blocked'. The graph names the person.
+
+--- (b) Dependency-aware task assignment ---
+Ready = status 'todo' AND every DEPENDS_ON dependency is 'done'.
+  ASSIGN db-migration 'Database migration' -> Ana (has skill 'database', lowest open workload (0 open before assign))
